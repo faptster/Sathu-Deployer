@@ -54,8 +54,10 @@ import {
   parseRepoPaths,
   parseServerInput,
   parseSize,
-  parseString
+  parseString,
+  parseVpnInput
 } from './validate'
+import { Vpns, watchNetworks } from './vpn'
 import { loadWindowState, MIN_HEIGHT, MIN_WIDTH, restoreBounds, saveWindowState } from './window-state'
 
 let mainWindow: BrowserWindow | null = null
@@ -66,6 +68,7 @@ const sessions = new Sessions({
 })
 const prompts = new Prompts((id, prompt) => mainWindow?.webContents.send(CHANNELS.sessionPrompt, id, prompt))
 
+const vpns = new Vpns()
 const notes = new Notes(join(app.getPath('userData'), 'notes'), addNotice)
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -198,6 +201,13 @@ function registerHandlers(): void {
   )
   handle(CHANNELS.openRepoBash, (id, repoId, size) => openBash(parseId(id), parseSize(size), repoPath(parseId(repoId))))
 
+  handle(CHANNELS.listVpns, () => vpns.list())
+  handle(CHANNELS.connectVpn, (name, allUsers) => toVpnResult('connect', name, allUsers))
+  handle(CHANNELS.disconnectVpn, (name, allUsers) => toVpnResult('disconnect', name, allUsers))
+  handle(CHANNELS.addVpn, (input) => toResult(() => vpns.add(parseVpnInput(input))))
+  handle(CHANNELS.openVpnSettings, () => toResult(() => shell.openExternal('ms-settings:network-vpn')))
+  watchNetworks(() => mainWindow?.webContents.send(CHANNELS.networkChanged))
+
   ipcMain.on(CHANNELS.saveNoteNow, (event, name: unknown, text: unknown) => {
     // The page is blocked until it gets an answer, so nothing here may throw without one.
     try {
@@ -214,6 +224,14 @@ async function toPushResult(action: () => Promise<PushResult>): Promise<PushResu
     return await action()
   } catch (err) {
     return { ok: false, reason: 'other', message: messageOf(err) }
+  }
+}
+
+async function toVpnResult(action: 'connect' | 'disconnect', name: unknown, allUsers: unknown): Promise<Result> {
+  try {
+    return await vpns[action]({ name: parseString(name), allUsers: parseBoolean(allUsers) })
+  } catch (err) {
+    return { ok: false, message: messageOf(err) }
   }
 }
 

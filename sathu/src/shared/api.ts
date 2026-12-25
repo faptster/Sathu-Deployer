@@ -46,11 +46,17 @@ export const CHANNELS = {
   getCommitFiles: 'git:commit-files',
   getCommitDiff: 'git:commit-diff',
   openRepoBash: 'git:open-bash',
+  listVpns: 'vpn:list',
+  connectVpn: 'vpn:connect',
+  disconnectVpn: 'vpn:disconnect',
+  addVpn: 'vpn:add',
+  openVpnSettings: 'vpn:open-settings',
   // main -> renderer
   noticesAdded: 'app:notices-added',
   sessionData: 'session:data',
   sessionExit: 'session:exit',
-  sessionPrompt: 'session:prompt'
+  sessionPrompt: 'session:prompt',
+  networkChanged: 'vpn:network-changed'
 } as const
 
 export type Result = { ok: true } | { ok: false; message: string }
@@ -174,6 +180,31 @@ export type SaveResult =
   /** `changedOutside`: the file is no longer what the app last read or wrote, so nothing was saved. */
   | { ok: false; message: string; changedOutside?: true }
 
+/** `unknown` is a state of Windows that says neither connected nor disconnected. */
+export type VpnState = 'connected' | 'connecting' | 'disconnected' | 'unknown'
+
+/** A VPN is known by `name` and `allUsers` together. */
+export interface VpnInfo {
+  name: string
+  server: string
+  /** As Windows calls it, such as `L2tp`. */
+  tunnel: string
+  state: VpnState
+  /** Set up for every account of this computer, not just for this one. */
+  allUsers: boolean
+}
+
+export const TUNNEL_TYPES = ['Automatic', 'L2tp', 'Ikev2', 'Sstp', 'Pptp'] as const
+export type TunnelType = (typeof TUNNEL_TYPES)[number]
+
+export interface VpnInput {
+  name: string
+  server: string
+  tunnel: TunnelType
+  /** Pre-shared key, only for L2TP. Empty if a certificate is used. Windows keeps it, not the app. */
+  psk: string
+}
+
 export interface SessionListener {
   onData(data: string): void
   onExit(message: string): void
@@ -264,4 +295,15 @@ export interface SathuApi {
   getCommitDiff(repoId: string, hash: string, file: Pick<CommitFile, 'path' | 'origPath'>): Promise<FileDiff>
   /** Like `openBash`, but starts in the repo. */
   openRepoBash(id: string, repoId: string, size: TerminalSize): Promise<OpenResult>
+
+  /** The VPNs of Windows. Takes about a second. */
+  listVpns(): Promise<VpnInfo[]>
+  /** Opens the login window of Windows, and answers once that window is closed. */
+  connectVpn(name: string, allUsers: boolean): Promise<Result>
+  disconnectVpn(name: string, allUsers: boolean): Promise<Result>
+  addVpn(input: VpnInput): Promise<Result>
+  /** Opens the VPN page of Windows Settings. */
+  openVpnSettings(): Promise<Result>
+  /** Calls back when a network adapter came or went, which may be a VPN. */
+  onNetworkChanged(callback: () => void): () => void
 }

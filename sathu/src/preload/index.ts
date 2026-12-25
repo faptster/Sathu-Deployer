@@ -7,15 +7,18 @@ ipcRenderer.on(CHANNELS.sessionData, (_event, id: string, data: string) => liste
 ipcRenderer.on(CHANNELS.sessionExit, (_event, id: string, message: string) => listeners.get(id)?.onExit(message))
 ipcRenderer.on(CHANNELS.sessionPrompt, (_event, id: string, prompt: Prompt) => listeners.get(id)?.onPrompt(prompt))
 
+/** Calls back without the event, which would give the page access to `ipcRenderer`. */
+function subscribe(channel: string, callback: () => void): () => void {
+  const listener = (): void => callback()
+  ipcRenderer.on(channel, listener)
+  return () => {
+    ipcRenderer.off(channel, listener)
+  }
+}
+
 const api: SathuApi = {
   takeNotices: () => ipcRenderer.invoke(CHANNELS.takeNotices),
-  onNoticesAdded: (callback) => {
-    const listener = (): void => callback()
-    ipcRenderer.on(CHANNELS.noticesAdded, listener)
-    return () => {
-      ipcRenderer.off(CHANNELS.noticesAdded, listener)
-    }
-  },
+  onNoticesAdded: (callback) => subscribe(CHANNELS.noticesAdded, callback),
 
   prepareBash: () => ipcRenderer.invoke(CHANNELS.prepareBash),
   chooseBash: () => ipcRenderer.invoke(CHANNELS.chooseBash),
@@ -71,7 +74,14 @@ const api: SathuApi = {
   getCommitFiles: (repoId, hash) => ipcRenderer.invoke(CHANNELS.getCommitFiles, repoId, hash),
   getCommitDiff: (repoId, hash, { path, origPath }) =>
     ipcRenderer.invoke(CHANNELS.getCommitDiff, repoId, hash, { path, origPath }),
-  openRepoBash: (id, repoId, size) => ipcRenderer.invoke(CHANNELS.openRepoBash, id, repoId, size)
+  openRepoBash: (id, repoId, size) => ipcRenderer.invoke(CHANNELS.openRepoBash, id, repoId, size),
+
+  listVpns: () => ipcRenderer.invoke(CHANNELS.listVpns),
+  connectVpn: (name, allUsers) => ipcRenderer.invoke(CHANNELS.connectVpn, name, allUsers),
+  disconnectVpn: (name, allUsers) => ipcRenderer.invoke(CHANNELS.disconnectVpn, name, allUsers),
+  addVpn: (input) => ipcRenderer.invoke(CHANNELS.addVpn, input),
+  openVpnSettings: () => ipcRenderer.invoke(CHANNELS.openVpnSettings),
+  onNetworkChanged: (callback) => subscribe(CHANNELS.networkChanged, callback)
 }
 
 contextBridge.exposeInMainWorld('sathu', api)

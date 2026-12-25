@@ -1,4 +1,4 @@
-import type { ChangedFile, DiffArea, ServerInput, TerminalSize } from '../shared/api'
+import { TUNNEL_TYPES, type ChangedFile, type DiffArea, type ServerInput, type TerminalSize, type VpnInput } from '../shared/api.ts'
 import type { IgnoreScope } from '../shared/ignore'
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
@@ -109,6 +109,29 @@ export function parseAnswers(value: unknown): string[] | null {
   return value.map(parseString)
 }
 
+/** Letters, digits and the punctuation of host names, IPv4 and IPv6 (with a zone). */
+const HOST = /^[\p{L}\p{M}\p{N}._:%-]{1,255}$/u
+
+/** Throws messages meant for the user, because these values come from a form. */
+export function parseVpnInput(value: unknown): VpnInput {
+  if (typeof value !== 'object' || value === null) throw new Error('invalid VPN')
+  const raw = value as Record<string, unknown>
+  const name = parseString(raw['name']).trim()
+  const server = parseString(raw['server']).trim()
+  const psk = parseString(raw['psk'])
+  const tunnel = TUNNEL_TYPES.find((type) => type === raw['tunnel'])
+
+  if (!/[\p{L}\p{N}]/u.test(name)) throw new Error('ต้องใส่ชื่อ VPN')
+  // The rules of Windows, and no quotes or control characters.
+  if (name.length > 200 || /^\.|[|<>?*\\/:;"\p{Cc}]/u.test(name)) {
+    throw new Error('ชื่อ VPN ห้ามขึ้นต้นด้วยจุด ห้ามมี | < > ? * \\ / : ; " และห้ามยาวเกิน 200 ตัวอักษร')
+  }
+  if (!HOST.test(server)) throw new Error('server ไม่ถูกต้อง ใส่เฉพาะชื่อหรือ IP เช่น vpn.example.com')
+  if (!tunnel) throw new Error('invalid tunnel type')
+  if (/\p{Cc}/u.test(psk)) throw new Error('pre-shared key มีตัวอักษรที่ใช้ไม่ได้')
+  return { name, server, tunnel, psk: tunnel === 'L2tp' ? psk : '' }
+}
+
 /** Throws messages meant for the user, because these values come from a form. */
 export function parseServerInput(value: unknown): ServerInput {
   if (typeof value !== 'object' || value === null) throw new Error('invalid server')
@@ -118,8 +141,7 @@ export function parseServerInput(value: unknown): ServerInput {
   const keyPath = parseString(raw['keyPath']).trim()
   const { auth, port } = raw
 
-  // Letters, digits and the punctuation of host names, IPv4 and IPv6 (with a zone).
-  if (!/^[\p{L}\p{M}\p{N}._:%-]{1,255}$/u.test(host)) throw new Error('host ไม่ถูกต้อง ใส่เฉพาะชื่อหรือ IP เช่น 10.0.0.5')
+  if (!HOST.test(host)) throw new Error('host ไม่ถูกต้อง ใส่เฉพาะชื่อหรือ IP เช่น 10.0.0.5')
   if (!Number.isInteger(port) || (port as number) < 1 || (port as number) > 65535) {
     throw new Error('port ต้องเป็นเลข 1 ถึง 65535')
   }

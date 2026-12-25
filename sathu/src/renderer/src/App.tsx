@@ -3,16 +3,19 @@ import type { RepoInfo } from '../../shared/api'
 import { listenNotices, reportError, showNotice } from './notices'
 import { GitPage } from './pages/GitPage'
 import { NotesPage } from './pages/NotesPage'
-import { Placeholder } from './pages/Placeholder'
 import { SshPage } from './pages/SshPage'
 import { TerminalPage } from './pages/TerminalPage'
+import { VpnPage } from './pages/VpnPage'
 import { folderName } from './paths'
 import { useTerminalTabs, type TerminalTabsState } from './terminal/useTerminalTabs'
+import { useVpns, vpnSummary, type VpnsState } from './vpn'
 
 interface Page {
   id: string
   label: string
   icon: ReactNode
+  /** A short line under the label, seen from every page. */
+  status?: (vpns: VpnsState) => { text: string; on: boolean }
   render: (context: PageContext) => ReactNode
 }
 
@@ -22,6 +25,8 @@ interface PageContext {
   show(): void
   /** The tabs of the terminal page. Kept here because the git page opens some of them. */
   terminals: TerminalTabsState
+  /** Kept here because the sidebar shows it too. */
+  vpns: VpnsState
   openRepoTerminal(repo: RepoInfo): void
 }
 
@@ -54,7 +59,8 @@ const PAGES: Page[] = [
     id: 'vpn',
     label: 'VPN',
     icon: <path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6ZM9 12l2 2 4-4" />,
-    render: () => <Placeholder title="VPN" phase={6} />
+    status: vpnSummary,
+    render: ({ vpns }) => <VpnPage state={vpns} />
   }
 ]
 
@@ -62,6 +68,7 @@ export function App() {
   const [activeId, setActiveId] = useState(PAGES[0].id)
   const [notices, setNotices] = useState<string[]>([])
   const terminals = useTerminalTabs()
+  const vpns = useVpns()
 
   useEffect(() => {
     // The same problem can repeat with every key press, so show each message once.
@@ -100,7 +107,7 @@ export function App() {
             <svg viewBox="0 0 24 24" aria-hidden="true">
               {page.icon}
             </svg>
-            {page.label}
+            {page.status ? <NavStatus label={page.label} {...page.status(vpns)} /> : page.label}
           </button>
         ))}
       </nav>
@@ -121,6 +128,7 @@ export function App() {
                 active: page.id === activeId,
                 show: () => setActiveId(page.id),
                 terminals,
+                vpns,
                 openRepoTerminal: (repo) => void openRepoTerminal(repo).catch(reportError)
               })}
             </section>
@@ -128,5 +136,16 @@ export function App() {
         </div>
       </main>
     </div>
+  )
+}
+
+function NavStatus({ label, text, on }: { label: string; text: string; on: boolean }) {
+  return (
+    <span className="nav-text">
+      {label}
+      <span className="nav-status" data-on={on} title={text}>
+        {text}
+      </span>
+    </span>
   )
 }
