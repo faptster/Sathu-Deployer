@@ -1,15 +1,25 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { release } from 'node:os'
 import { join } from 'node:path'
-import { CHANNELS, type OpenResult, type Result, type TerminalSize } from '../shared/api'
+import { CHANNELS, type OpenResult, type Result, type SaveResult, type TerminalSize } from '../shared/api'
 import { chooseBash, prepareBash, startBash } from './git-bash'
 import { getFingerprint, saveFingerprint } from './known-hosts'
+import { Notes } from './notes'
 import { addNotice, onNoticeAdded, takeNotices } from './notices'
 import { Prompts } from './prompts'
 import { deleteServer, forgetHostKey, getSshTarget, listServers, saveServer } from './servers'
 import { Sessions } from './sessions'
 import { startSsh } from './ssh'
-import { parseAnswers, parseId, parseInteger, parseServerInput, parseSize, parseString } from './validate'
+import {
+  parseAnswers,
+  parseBoolean,
+  parseId,
+  parseInteger,
+  parseNoteName,
+  parseServerInput,
+  parseSize,
+  parseString
+} from './validate'
 import { loadWindowState, MIN_HEIGHT, MIN_WIDTH, restoreBounds, saveWindowState } from './window-state'
 
 let mainWindow: BrowserWindow | null = null
@@ -19,6 +29,8 @@ const sessions = new Sessions({
   exit: (id, message) => mainWindow?.webContents.send(CHANNELS.sessionExit, id, message)
 })
 const prompts = new Prompts((id, prompt) => mainWindow?.webContents.send(CHANNELS.sessionPrompt, id, prompt))
+
+const notes = new Notes(join(app.getPath('userData'), 'notes'), addNotice)
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
@@ -32,15 +44,19 @@ async function toResult(action: () => void | Promise<void>): Promise<Result> {
   }
 }
 
+function assertOwnPage(event: IpcMainEvent | IpcMainInvokeEvent): void {
+  if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) {
+    throw new Error('IPC call from an unknown sender')
+  }
+}
+
 /**
  * Registers a handler that only answers the app's own page.
  * Arguments are `unknown` on purpose: each handler must validate them before use.
  */
 function handle(channel: string, handler: (...args: unknown[]) => unknown): void {
   ipcMain.handle(channel, (event, ...args: unknown[]) => {
-    if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) {
-      throw new Error('IPC call from an unknown sender')
-    }
+    assertOwnPage(event)
     return handler(...args)
   })
 }
@@ -83,6 +99,48 @@ function registerHandlers(): void {
       return { ok: false, message: messageOf(err) }
     }
   })
+
+  handle(CHANNELS.listNotes, (query) => notes.list(parseString(query)))
+  handle(CHANNELS.readNote, (name) => notes.read(parseNoteName(name)))
+  handle(CHANNELS.createNote, (name) => toResult(() => notes.create(parseNoteName(name))))
+  handle(CHANNELS.renameNote, (name, newName) =>
+    toResult(() => notes.rename(parseNoteName(name), parseNoteName(newName)))
+  )
+  handle(CHANNELS.deleteNote, (name) => toResult(() => shell.trashItem(notes.pathOf(parseNoteName(name)))))
+  handle(CHANNELS.saveNote, saveNote)
+  handle(CHANNELS.openNotesFolder, () =>
+    toResult(async () => {
+      const problem = await shell.openPath(notes.ensureFolder())
+      if (problem) throw new Error(problem)
+    })
+  )
+  ipcMain.on(CHANNELS.saveNoteNow, (event, name: unknown, text: unknown) => {
+    // The page is blocked until it gets an answer, so nothing here may throw without one.
+    try {
+      assertOwnPage(event)
+      event.returnValue = saveNote(name, text, false)
+    } catch (err) {
+      event.returnValue = { ok: false, message: messageOf(err) } satisfies SaveResult
+    }
+  })
+}
+
+/** Has no `await`, so that saves reach the disk in the order they were asked for. */
+function saveNote(name: unknown, text: unknown, overwrite: unknown): SaveResult {
+  try {
+    return notes.save(parseNoteName(name), parseString(text), parseBoolean(overwrite))
+  } catch (err) {
+    return { ok: false, message: messageOf(err) }
+  }
+}
+
+/** Opens a link from a note in the system browser. */
+function openLink(url: string): void {
+  if (!/^https?:\/\//i.test(url)) {
+    addNotice('เปิดลิงก์นี้ไม่ได้ เปิดได้เฉพาะลิงก์ http และ https')
+    return
+  }
+  shell.openExternal(url).catch((err: unknown) => addNotice(`เปิดลิงก์ ${url} ไม่ได้: ${messageOf(err)}`))
 }
 
 async function chooseKeyFile(): Promise<string | null> {
@@ -136,10 +194,15 @@ function createWindow(): void {
   mainWindow = win
   restoreBounds(win, state)
 
-  // The window only ever shows the app's own page.
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  // The window only ever shows the app's own page. Links open in the system browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openLink(url)
+    return { action: 'deny' }
+  })
   win.webContents.on('will-navigate', (event) => {
-    if (event.url !== win.webContents.getURL()) event.preventDefault()
+    if (event.url === win.webContents.getURL()) return
+    event.preventDefault()
+    openLink(event.url)
   })
 
   // A reloaded or crashed page has lost its terminals, so end their processes too.
@@ -176,7 +239,10 @@ void app.whenReady().then(() => {
   nativeTheme.themeSource = 'dark'
   // The default menu binds Ctrl+W and Ctrl+R, which belong to the shell in a terminal app.
   Menu.setApplicationMenu(null)
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  // The copy buttons in notes write to the clipboard. Nothing else is allowed.
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) =>
+    callback(permission === 'clipboard-sanitized-write')
+  )
   registerHandlers()
   createWindow()
 })
@@ -189,6 +255,7 @@ app.on('will-quit', (event) => {
   event.preventDefault()
   void sessions.closeAll().then(() => {
     shellsEnded = true
-    app.quit()
+    // Electron ignores a quit that is requested while it is still handling this one.
+    setImmediate(() => app.quit())
   })
 })

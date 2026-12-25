@@ -38,7 +38,16 @@ const api: SathuApi = {
   deleteServer: (id) => ipcRenderer.invoke(CHANNELS.deleteServer, id),
   forgetHostKey: (serverId) => ipcRenderer.invoke(CHANNELS.forgetHostKey, serverId),
   chooseKeyFile: () => ipcRenderer.invoke(CHANNELS.chooseKeyFile),
-  openSsh: (id, serverId, size) => ipcRenderer.invoke(CHANNELS.openSsh, id, serverId, size)
+  openSsh: (id, serverId, size) => ipcRenderer.invoke(CHANNELS.openSsh, id, serverId, size),
+
+  listNotes: (query) => ipcRenderer.invoke(CHANNELS.listNotes, query),
+  readNote: (name) => ipcRenderer.invoke(CHANNELS.readNote, name),
+  createNote: (name) => ipcRenderer.invoke(CHANNELS.createNote, name),
+  renameNote: (name, newName) => ipcRenderer.invoke(CHANNELS.renameNote, name, newName),
+  deleteNote: (name) => ipcRenderer.invoke(CHANNELS.deleteNote, name),
+  saveNote: (name, text, overwrite) => ipcRenderer.invoke(CHANNELS.saveNote, name, text, overwrite),
+  saveNoteNow: (name, text) => ipcRenderer.sendSync(CHANNELS.saveNoteNow, name, text),
+  openNotesFolder: () => ipcRenderer.invoke(CHANNELS.openNotesFolder)
 }
 
 contextBridge.exposeInMainWorld('sathu', api)

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { listenNotices, reportError, showNotice } from './notices'
+import { NotesPage } from './pages/NotesPage'
 import { Placeholder } from './pages/Placeholder'
 import { SshPage } from './pages/SshPage'
 import { TerminalPage } from './pages/TerminalPage'
@@ -8,7 +9,8 @@ interface Page {
   id: string
   label: string
   icon: ReactNode
-  render: (active: boolean) => ReactNode
+  /** `show` switches to this page. */
+  render: (active: boolean, show: () => void) => ReactNode
 }
 
 const PAGES: Page[] = [
@@ -22,7 +24,7 @@ const PAGES: Page[] = [
     id: 'notes',
     label: 'Notes',
     icon: <path d="M6 3h8l4 4v14H6ZM14 3v4h4M9 12h6M9 16h6" />,
-    render: () => <Placeholder title="Notes" phase={4} />
+    render: (_active, show) => <NotesPage onShow={show} />
   },
   {
     id: 'terminal',
@@ -95,7 +97,7 @@ export function App() {
         <div className="pages">
           {PAGES.map((page) => (
             <section key={page.id} className="page" aria-label={page.label} inert={page.id !== activeId}>
-              {page.render(page.id === activeId)}
+              {page.render(page.id === activeId, () => setActiveId(page.id))}
             </section>
           ))}
         </div>

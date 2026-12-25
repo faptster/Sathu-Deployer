@@ -43,14 +43,18 @@ export function readJson<T>(file: string, parse: (data: unknown) => T, fallback:
   }
 }
 
-/** Writes to a temporary file, flushes it, then renames it over the target. Throws on failure. */
 export function writeJson(file: string, value: unknown): void {
+  writeText(file, `${JSON.stringify(value, null, 2)}\n`)
+}
+
+/** Writes to a temporary file, flushes it, then renames it over the target. Throws on failure. */
+export function writeText(file: string, text: string): void {
   mkdirSync(dirname(file), { recursive: true })
   const temp = `${file}.${process.pid}.tmp`
   try {
     const fd = openSync(temp, 'w')
     try {
-      writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+      writeFileSync(fd, text, 'utf8')
       fsyncSync(fd)
     } finally {
       closeSync(fd)

@@ -12,6 +12,24 @@ export function parseString(value: unknown): string {
   return value
 }
 
+export function parseBoolean(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw new Error('expected true or false')
+  return value
+}
+
+/**
+ * A note's name is its file name without `.md`, so it must not be able to point anywhere else.
+ * Throws messages meant for the user, because new names come from a form.
+ */
+export function parseNoteName(value: unknown): string {
+  const name = parseString(value)
+  if (!name.trim()) throw new Error('ต้องใส่ชื่อ note')
+  if (/[<>:"/\\|?*\p{Cc}]/u.test(name)) throw new Error('ชื่อ note ห้ามมี < > : " / \\ | ? *')
+  if (/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)/i.test(name)) throw new Error(`Windows ไม่ให้ใช้ชื่อ ${name}`)
+  if (name.length > 200) throw new Error('ชื่อ note ยาวเกิน 200 ตัวอักษร')
+  return name
+}
+
 export function parseInteger(value: unknown, min: number, max: number): number {
   if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
     throw new Error(`expected an integer from ${min} to ${max}`)
@@ -38,7 +56,7 @@ export function parseServerInput(value: unknown): ServerInput {
   const host = parseString(raw['host']).trim()
   const username = parseString(raw['username']).trim()
   const keyPath = parseString(raw['keyPath']).trim()
-  const { auth, port, savePassword } = raw
+  const { auth, port } = raw
 
   // Letters, digits and the punctuation of host names, IPv4 and IPv6 (with a zone).
   if (!/^[\p{L}\p{M}\p{N}._:%-]{1,255}$/u.test(host)) throw new Error('host ไม่ถูกต้อง ใส่เฉพาะชื่อหรือ IP เช่น 10.0.0.5')
@@ -48,7 +66,6 @@ export function parseServerInput(value: unknown): ServerInput {
   if (!username || /[\p{Cc}]/u.test(username)) throw new Error('ต้องใส่ username')
   if (auth !== 'password' && auth !== 'key') throw new Error('invalid auth')
   if (auth === 'key' && !keyPath) throw new Error('ต้องเลือกไฟล์ private key')
-  if (typeof savePassword !== 'boolean') throw new Error('invalid savePassword')
 
   return {
     id: raw['id'] === null ? null : parseId(raw['id']),
@@ -58,7 +75,7 @@ export function parseServerInput(value: unknown): ServerInput {
     username,
     auth,
     keyPath: auth === 'key' ? keyPath : '',
-    savePassword,
+    savePassword: parseBoolean(raw['savePassword']),
     password: parseString(raw['password'])
   }
 }
