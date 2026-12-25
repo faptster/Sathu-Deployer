@@ -1,0 +1,28 @@
+appId: local.sathu
+productName: Sathu
+directories:
+  output: dist
+files:
+  - out
+  - package.json
+  # node-pty also ships its sources and other platforms.
+  - '!node_modules/node-pty/{build,deps,scripts,src,third_party,typings}'
+  - '!node_modules/node-pty/prebuilds/!(win32-x64)'
+  - '!node_modules/node-pty/prebuilds/win32-x64/conpty'
+  - '!**/*.pdb'
+# Windows can only start programs and load native modules that are real files.
+asarUnpack:
+  - node_modules/node-pty
+# node-pty has a ready-made build for this version of Electron, so nothing needs a compiler.
+npmRebuild: false
+electronLanguages: [en-US, th]
+win:
+  target:
+    - target: nsis
+      arch: x64
+nsis:
+  # For the current user only, so it needs no admin rights.
+  oneClick: true
+  perMachine: false
+  # Notes, servers and repos stay in %APPDATA%\Sathu.
+  deleteAppDataOnUninstall: false

@@ -371,6 +371,9 @@ function createWindow(): void {
   })
 }
 
+// The same as appId in electron-builder.yml, so that a pinned icon and its window share one place in the taskbar.
+if (app.isPackaged) app.setAppUserModelId('local.sathu')
+
 void app.whenReady().then(() => {
   nativeTheme.themeSource = 'dark'
   // The default menu binds Ctrl+W and Ctrl+R, which belong to the shell in a terminal app.

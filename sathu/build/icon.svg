@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect x="16" y="16" width="480" height="480" rx="104" fill="#16181d" />
+  <!-- Two hands held together, as in a wai. -->
+  <g fill="#f0b03f">
+    <path d="M246 84C196 150 158 226 158 300c0 34 12 60 32 78h56Z" />
+    <path d="M266 84c50 66 88 142 88 216 0 34-12 60-32 78h-56Z" />
+    <rect x="176" y="398" width="160" height="34" rx="12" />
+  </g>
+</svg>
