@@ -1,10 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { CHANNELS, type SathuApi, type SessionListener } from '../shared/api'
+import { CHANNELS, type Prompt, type SathuApi, type SessionListener } from '../shared/api'
 
 const listeners = new Map<string, SessionListener>()
 
 ipcRenderer.on(CHANNELS.sessionData, (_event, id: string, data: string) => listeners.get(id)?.onData(data))
 ipcRenderer.on(CHANNELS.sessionExit, (_event, id: string, message: string) => listeners.get(id)?.onExit(message))
+ipcRenderer.on(CHANNELS.sessionPrompt, (_event, id: string, prompt: Prompt) => listeners.get(id)?.onPrompt(prompt))
 
 const api: SathuApi = {
   takeNotices: () => ipcRenderer.invoke(CHANNELS.takeNotices),
@@ -29,7 +30,15 @@ const api: SathuApi = {
   writeSession: (id, data) => ipcRenderer.invoke(CHANNELS.sessionWrite, id, data),
   resizeSession: (id, size) => ipcRenderer.invoke(CHANNELS.sessionResize, id, size),
   ackSession: (id, chars) => ipcRenderer.invoke(CHANNELS.sessionAck, id, chars),
-  closeSession: (id) => ipcRenderer.invoke(CHANNELS.sessionClose, id)
+  closeSession: (id) => ipcRenderer.invoke(CHANNELS.sessionClose, id),
+  answerPrompt: (promptId, answers) => ipcRenderer.invoke(CHANNELS.sessionAnswer, promptId, answers),
+
+  listServers: () => ipcRenderer.invoke(CHANNELS.listServers),
+  saveServer: (input) => ipcRenderer.invoke(CHANNELS.saveServer, input),
+  deleteServer: (id) => ipcRenderer.invoke(CHANNELS.deleteServer, id),
+  forgetHostKey: (serverId) => ipcRenderer.invoke(CHANNELS.forgetHostKey, serverId),
+  chooseKeyFile: () => ipcRenderer.invoke(CHANNELS.chooseKeyFile),
+  openSsh: (id, serverId, size) => ipcRenderer.invoke(CHANNELS.openSsh, id, serverId, size)
 }
 
 contextBridge.exposeInMainWorld('sathu', api)

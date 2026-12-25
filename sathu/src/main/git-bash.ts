@@ -1,5 +1,6 @@
 import { app, dialog, type BrowserWindow } from 'electron'
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -103,9 +104,41 @@ function shellEnv(msystem: string): NodeJS.ProcessEnv {
   return { ...env, TERM: 'xterm-256color', MSYSTEM: msystem, PLINK_PROTOCOL: 'ssh' }
 }
 
+/**
+ * Ends copies of the shell that its own end left behind. Bash runs $(...) in a fork of itself, and a
+ * fork whose parent is killed at that moment hangs forever. A fork has the command line of its parent,
+ * so the marker finds exactly these and no other terminal's shells.
+ */
+async function endLeftoverForks(marker: string): Promise<void> {
+  const script = `
+    for ($i = 0; $i -lt 3; $i++) {
+      $left = @(Get-CimInstance Win32_Process -Filter "Name = 'bash.exe'" |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:SATHU_SHELL) })
+      if ($left.Count -eq 0) { break }
+      $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+      Start-Sleep -Milliseconds 100
+    }
+    exit 0`
+  const powershell = join(
+    process.env['SystemRoot'] ?? 'C:\\Windows',
+    'System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+  )
+  try {
+    await run(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true,
+      timeout: 15_000,
+      env: { ...process.env, SATHU_SHELL: marker }
+    })
+  } catch (err) {
+    addNotice(`เช็ค bash ที่อาจค้างหลังปิดแท็บไม่ได้: ${err instanceof Error ? err.message : err}`)
+  }
+}
+
 export function startBash({ cols, rows }: TerminalSize, events: SessionEvents): SessionBackend {
   if (!gitBash) throw new Error('ยังไม่พบ Git Bash')
-  const pty = spawn(gitBash.exe, ['--login', '-i'], {
+  // A login shell ignores --rcfile, which makes it a safe place for the marker.
+  const marker = `sathu-shell-${randomUUID()}`
+  const pty = spawn(gitBash.exe, ['--rcfile', marker, '--login', '-i'], {
     cols,
     rows,
     cwd: app.getPath('home'),
@@ -145,6 +178,7 @@ export function startBash({ cols, rows }: TerminalSize, events: SessionEvents): 
         // It has already ended.
       }
       await ended
+      await endLeftoverForks(marker)
     }
   }
 }

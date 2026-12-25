@@ -8,10 +8,18 @@ export const CHANNELS = {
   sessionResize: 'session:resize',
   sessionAck: 'session:ack',
   sessionClose: 'session:close',
+  sessionAnswer: 'session:answer',
+  listServers: 'ssh:list',
+  saveServer: 'ssh:save',
+  deleteServer: 'ssh:delete',
+  forgetHostKey: 'ssh:forget-host-key',
+  chooseKeyFile: 'ssh:choose-key-file',
+  openSsh: 'ssh:open',
   // main -> renderer
   noticesAdded: 'app:notices-added',
   sessionData: 'session:data',
-  sessionExit: 'session:exit'
+  sessionExit: 'session:exit',
+  sessionPrompt: 'session:prompt'
 } as const
 
 export type Result = { ok: true } | { ok: false; message: string }
@@ -23,9 +31,53 @@ export interface TerminalSize {
 
 export type OpenResult = { ok: true; conptyBuild?: number } | { ok: false; message: string }
 
+/** A question the user must answer before a session can go on. */
+export type PromptRequest =
+  | { kind: 'host-key'; address: string; keyType: string; fingerprint: string }
+  | { kind: 'input'; title: string; text?: string; fields: { label: string; secret: boolean }[] }
+
+export type Prompt = PromptRequest & { id: string }
+
+export type SshAuth = 'password' | 'key'
+
+/** What the renderer may know about a saved server. The password itself never leaves the main process. */
+export interface ServerInfo {
+  id: string
+  name: string
+  host: string
+  port: number
+  username: string
+  auth: SshAuth
+  keyPath: string
+  /** A password, or a passphrase when `auth` is `key`, is saved. */
+  hasPassword: boolean
+  hostFingerprint: string | null
+}
+
+export interface ServerInput {
+  /** Null adds a new server. */
+  id: string | null
+  name: string
+  host: string
+  port: number
+  username: string
+  auth: SshAuth
+  keyPath: string
+  savePassword: boolean
+  /** Empty keeps the password that is already saved. */
+  password: string
+}
+
+export interface ServerList {
+  servers: ServerInfo[]
+  /** False if Windows cannot encrypt, in which case passwords are asked for every time. */
+  canSavePassword: boolean
+}
+
 export interface SessionListener {
   onData(data: string): void
   onExit(message: string): void
+  onPrompt(prompt: Prompt): void
 }
 
 /** Everything the renderer may ask the main process to do, exposed as `window.sathu`. */
@@ -49,4 +101,16 @@ export interface SathuApi {
   /** Reports output as displayed. The main process pauses a session that gets too far ahead. */
   ackSession(id: string, chars: number): Promise<void>
   closeSession(id: string): Promise<void>
+  /** Null cancels. A confirmed host key is an empty list. */
+  answerPrompt(promptId: string, answers: string[] | null): Promise<void>
+
+  listServers(): Promise<ServerList>
+  saveServer(input: ServerInput): Promise<Result>
+  deleteServer(id: string): Promise<Result>
+  /** Forgets the host key, so that the next connection asks to confirm it again. */
+  forgetHostKey(serverId: string): Promise<Result>
+  /** Lets the user pick a private key file. Null means they cancelled. */
+  chooseKeyFile(): Promise<string | null>
+  /** Starts connecting. Progress, failures and prompts arrive through the session listener. */
+  openSsh(id: string, serverId: string, size: TerminalSize): Promise<OpenResult>
 }

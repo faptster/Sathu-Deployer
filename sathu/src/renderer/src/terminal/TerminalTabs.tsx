@@ -1,30 +1,24 @@
 import { useState } from 'react'
-import { TerminalView, type OpenSession } from './TerminalView'
-
-export interface TerminalTab {
-  id: string
-  title: string
-  open: OpenSession
-}
+import { TerminalView } from './TerminalView'
+import type { TerminalTabsState } from './useTerminalTabs'
 
 interface Props {
-  tabs: TerminalTab[]
-  activeTabId: string | null
+  state: TerminalTabsState
   /** False while the page is hidden. */
   pageActive: boolean
-  onSelect(id: string): void
-  onClose(id: string): void
-  onRename(id: string, title: string): void
-  onNew(): void
+  canReconnect?: boolean
+  /** Shows a button for a new tab. */
+  onNew?(): void
 }
 
 /** Tab bar with one terminal per tab. All terminals stay mounted, so hidden ones keep running. */
-export function TerminalTabs({ tabs, activeTabId, pageActive, onSelect, onClose, onRename, onNew }: Props) {
+export function TerminalTabs({ state, pageActive, canReconnect = false, onNew }: Props) {
+  const { tabs, activeTabId } = state
   const [renamingId, setRenamingId] = useState<string | null>(null)
 
   const finishRename = (id: string, title: string | null): void => {
     setRenamingId(null)
-    if (title?.trim()) onRename(id, title.trim())
+    if (title?.trim()) state.rename(id, title.trim())
   }
 
   return (
@@ -59,7 +53,7 @@ export function TerminalTabs({ tabs, activeTabId, pageActive, onSelect, onClose,
                 className="tab-title"
                 title="ดับเบิลคลิกหรือกด F2 เพื่อเปลี่ยนชื่อ"
                 aria-current={tab.id === activeTabId ? 'true' : undefined}
-                onClick={() => onSelect(tab.id)}
+                onClick={() => state.select(tab.id)}
                 onDoubleClick={() => setRenamingId(tab.id)}
                 onKeyDown={(event) => {
                   if (event.key === 'F2') setRenamingId(tab.id)
@@ -68,19 +62,25 @@ export function TerminalTabs({ tabs, activeTabId, pageActive, onSelect, onClose,
                 {tab.title}
               </button>
             )}
-            <button type="button" className="tab-close" aria-label={`ปิดแท็บ ${tab.title}`} onClick={() => onClose(tab.id)}>
+            <button type="button" className="tab-close" aria-label={`ปิดแท็บ ${tab.title}`} onClick={() => state.close(tab.id)}>
               ×
             </button>
           </div>
         ))}
-        <button type="button" className="tab-new" aria-label="เปิดแท็บใหม่" title="เปิดแท็บใหม่" onClick={onNew}>
-          +
-        </button>
+        {onNew && (
+          <button type="button" className="tab-new" aria-label="เปิดแท็บใหม่" title="เปิดแท็บใหม่" onClick={onNew}>
+            +
+          </button>
+        )}
       </div>
       <div className="tab-panels">
         {tabs.map((tab) => (
           <div key={tab.id} className="tab-panel" inert={tab.id !== activeTabId}>
-            <TerminalView open={tab.open} active={pageActive && tab.id === activeTabId && renamingId === null} />
+            <TerminalView
+              open={tab.open}
+              active={pageActive && tab.id === activeTabId && renamingId === null}
+              canReconnect={canReconnect}
+            />
           </div>
         ))}
       </div>

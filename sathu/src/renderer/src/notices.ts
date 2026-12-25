@@ -9,8 +9,14 @@ export function showNotice(message: string): void {
   else waiting.push(message)
 }
 
+/** Electron puts the channel name in front of errors from the main process. */
+export function errorText(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err)
+  return text.replace(/^Error invoking remote method '[^']*': (Error: )?/, '')
+}
+
 export function reportError(err: unknown): void {
-  showNotice(`เกิดข้อผิดพลาด: ${err instanceof Error ? err.message : String(err)}`)
+  showNotice(`เกิดข้อผิดพลาด: ${errorText(err)}`)
 }
 
 export function listenNotices(next: Listener): () => void {

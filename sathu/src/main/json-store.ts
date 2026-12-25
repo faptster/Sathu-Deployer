@@ -5,6 +5,8 @@ export interface ReadResult<T> {
   value: T
   /** Set when the file existed but could not be used. Show this to the user. */
   problem?: string
+  /** The file is still in place but unreadable. Writing now would destroy what is in it. */
+  unreadable?: true
 }
 
 const errorCode = (err: unknown): string | undefined => (err as NodeJS.ErrnoException).code
@@ -20,7 +22,7 @@ export function readJson<T>(file: string, parse: (data: unknown) => T, fallback:
     text = readFileSync(file, 'utf8')
   } catch (err) {
     if (errorCode(err) === 'ENOENT') return { value: fallback }
-    return { value: fallback, problem: `อ่านไฟล์ ${file} ไม่ได้: ${errorText(err)}` }
+    return { value: fallback, problem: `อ่านไฟล์ ${file} ไม่ได้: ${errorText(err)}`, unreadable: true }
   }
 
   try {
@@ -32,7 +34,11 @@ export function readJson<T>(file: string, parse: (data: unknown) => T, fallback:
       renameSync(file, backup)
       return { value: fallback, problem: `${problem} ไฟล์เดิมเก็บไว้ที่ ${backup}` }
     } catch (renameErr) {
-      return { value: fallback, problem: `${problem} และย้ายไฟล์เดิมไปเก็บไม่ได้: ${errorText(renameErr)}` }
+      return {
+        value: fallback,
+        problem: `${problem} และย้ายไฟล์เดิมไปเก็บไม่ได้: ${errorText(renameErr)}`,
+        unreadable: true
+      }
     }
   }
 }

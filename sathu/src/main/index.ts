@@ -1,11 +1,15 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session } from 'electron'
 import { release } from 'node:os'
 import { join } from 'node:path'
-import { CHANNELS, type OpenResult } from '../shared/api'
+import { CHANNELS, type OpenResult, type Result, type TerminalSize } from '../shared/api'
 import { chooseBash, prepareBash, startBash } from './git-bash'
+import { getFingerprint, saveFingerprint } from './known-hosts'
 import { addNotice, onNoticeAdded, takeNotices } from './notices'
+import { Prompts } from './prompts'
+import { deleteServer, forgetHostKey, getSshTarget, listServers, saveServer } from './servers'
 import { Sessions } from './sessions'
-import { parseInteger, parseSessionId, parseSize, parseString } from './validate'
+import { startSsh } from './ssh'
+import { parseAnswers, parseId, parseInteger, parseServerInput, parseSize, parseString } from './validate'
 import { loadWindowState, MIN_HEIGHT, MIN_WIDTH, restoreBounds, saveWindowState } from './window-state'
 
 let mainWindow: BrowserWindow | null = null
@@ -14,6 +18,19 @@ const sessions = new Sessions({
   data: (id, data) => mainWindow?.webContents.send(CHANNELS.sessionData, id, data),
   exit: (id, message) => mainWindow?.webContents.send(CHANNELS.sessionExit, id, message)
 })
+const prompts = new Prompts((id, prompt) => mainWindow?.webContents.send(CHANNELS.sessionPrompt, id, prompt))
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+/** For actions whose failure belongs next to the form or button that started them. */
+async function toResult(action: () => void | Promise<void>): Promise<Result> {
+  try {
+    await action()
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, message: messageOf(err) }
+  }
+}
 
 /**
  * Registers a handler that only answers the app's own page.
@@ -35,22 +52,65 @@ function registerHandlers(): void {
   handle(CHANNELS.prepareBash, () => prepareBash())
   handle(CHANNELS.chooseBash, () => (mainWindow ? chooseBash(mainWindow) : null))
   handle(CHANNELS.openBash, (rawId, rawSize): OpenResult => {
-    const id = parseSessionId(rawId)
+    const id = parseId(rawId)
     const size = parseSize(rawSize)
     try {
       sessions.open(id, (events) => startBash(size, events))
     } catch (err) {
-      return { ok: false, message: `เปิด Git Bash ไม่ได้: ${err instanceof Error ? err.message : err}` }
+      return { ok: false, message: `เปิด Git Bash ไม่ได้: ${messageOf(err)}` }
     }
     return { ok: true, conptyBuild: Number(release().split('.')[2]) }
   })
 
-  handle(CHANNELS.sessionWrite, (id, data) => sessions.write(parseSessionId(id), parseString(data)))
-  handle(CHANNELS.sessionResize, (id, size) => sessions.resize(parseSessionId(id), parseSize(size)))
+  handle(CHANNELS.sessionWrite, (id, data) => sessions.write(parseId(id), parseString(data)))
+  handle(CHANNELS.sessionResize, (id, size) => sessions.resize(parseId(id), parseSize(size)))
   handle(CHANNELS.sessionAck, (id, chars) =>
-    sessions.ack(parseSessionId(id), parseInteger(chars, 0, Number.MAX_SAFE_INTEGER))
+    sessions.ack(parseId(id), parseInteger(chars, 0, Number.MAX_SAFE_INTEGER))
   )
-  handle(CHANNELS.sessionClose, (id) => sessions.close(parseSessionId(id)))
+  handle(CHANNELS.sessionClose, (id) => sessions.close(parseId(id)))
+  handle(CHANNELS.sessionAnswer, (id, answers) => prompts.answer(parseId(id), parseAnswers(answers)))
+
+  handle(CHANNELS.listServers, () => listServers())
+  handle(CHANNELS.saveServer, (input) => toResult(() => saveServer(parseServerInput(input))))
+  handle(CHANNELS.deleteServer, (id) => toResult(() => deleteServer(parseId(id))))
+  handle(CHANNELS.forgetHostKey, (id) => toResult(() => forgetHostKey(parseId(id))))
+  handle(CHANNELS.chooseKeyFile, chooseKeyFile)
+  handle(CHANNELS.openSsh, async (id, serverId, size): Promise<OpenResult> => {
+    try {
+      await openSsh(parseId(id), parseId(serverId), parseSize(size))
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, message: messageOf(err) }
+    }
+  })
+}
+
+async function chooseKeyFile(): Promise<string | null> {
+  if (!mainWindow) return null
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    title: 'เลือกไฟล์ private key',
+    defaultPath: join(app.getPath('home'), '.ssh'),
+    properties: ['openFile', 'showHiddenFiles']
+  })
+  return canceled ? null : (filePaths[0] ?? null)
+}
+
+async function openSsh(id: string, serverId: string, size: TerminalSize): Promise<void> {
+  const target = await getSshTarget(serverId)
+  sessions.open(id, (events) =>
+    startSsh(target, size, events, {
+      ask: (request) => prompts.ask(id, request),
+      cancelQuestions: () => prompts.cancelSession(id),
+      knownFingerprint: () => getFingerprint(target.host, target.port),
+      trustFingerprint: (fingerprint) => {
+        try {
+          saveFingerprint(target.host, target.port, fingerprint)
+        } catch (err) {
+          addNotice(`จำ host key ของ ${target.host} ไม่ได้ ครั้งหน้าต้องยืนยันใหม่: ${messageOf(err)}`)
+        }
+      }
+    })
+  )
 }
 
 function createWindow(): void {
@@ -97,7 +157,7 @@ function createWindow(): void {
     try {
       saveWindowState(win)
     } catch (err) {
-      dialog.showErrorBox('Sathu', `บันทึกขนาดหน้าต่างไม่ได้: ${err instanceof Error ? err.message : err}`)
+      dialog.showErrorBox('Sathu', `บันทึกขนาดหน้าต่างไม่ได้: ${messageOf(err)}`)
     }
   })
   win.on('closed', () => {

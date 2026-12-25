@@ -86,7 +86,7 @@ export class Sessions {
   }
 
   /** Resolves when every session has ended, including ones closed earlier, or after `timeoutMs`. */
-  async closeAll(timeoutMs = 5000): Promise<void> {
+  async closeAll(timeoutMs = 10_000): Promise<void> {
     for (const id of [...this.#sessions.keys()]) this.close(id)
     if (this.#ending.size === 0) return
     let timer: NodeJS.Timeout | undefined

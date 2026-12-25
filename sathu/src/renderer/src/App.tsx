@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { listenNotices, reportError, showNotice } from './notices'
 import { Placeholder } from './pages/Placeholder'
+import { SshPage } from './pages/SshPage'
 import { TerminalPage } from './pages/TerminalPage'
 
 interface Page {
@@ -33,7 +34,7 @@ const PAGES: Page[] = [
     id: 'ssh',
     label: 'SSH',
     icon: <path d="M4 4h16v6H4ZM4 14h16v6H4ZM8 7h.01M8 17h.01" />,
-    render: () => <Placeholder title="SSH" phase={3} />
+    render: (active) => <SshPage active={active} />
   },
   {
     id: 'vpn',
