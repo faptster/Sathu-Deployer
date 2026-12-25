@@ -1,0 +1,134 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session } from 'electron'
+import { release } from 'node:os'
+import { join } from 'node:path'
+import { CHANNELS, type OpenResult } from '../shared/api'
+import { chooseBash, prepareBash, startBash } from './git-bash'
+import { addNotice, onNoticeAdded, takeNotices } from './notices'
+import { Sessions } from './sessions'
+import { parseInteger, parseSessionId, parseSize, parseString } from './validate'
+import { loadWindowState, MIN_HEIGHT, MIN_WIDTH, restoreBounds, saveWindowState } from './window-state'
+
+let mainWindow: BrowserWindow | null = null
+
+const sessions = new Sessions({
+  data: (id, data) => mainWindow?.webContents.send(CHANNELS.sessionData, id, data),
+  exit: (id, message) => mainWindow?.webContents.send(CHANNELS.sessionExit, id, message)
+})
+
+/**
+ * Registers a handler that only answers the app's own page.
+ * Arguments are `unknown` on purpose: each handler must validate them before use.
+ */
+function handle(channel: string, handler: (...args: unknown[]) => unknown): void {
+  ipcMain.handle(channel, (event, ...args: unknown[]) => {
+    if (!mainWindow || event.senderFrame !== mainWindow.webContents.mainFrame) {
+      throw new Error('IPC call from an unknown sender')
+    }
+    return handler(...args)
+  })
+}
+
+function registerHandlers(): void {
+  onNoticeAdded(() => mainWindow?.webContents.send(CHANNELS.noticesAdded))
+  handle(CHANNELS.takeNotices, () => takeNotices())
+
+  handle(CHANNELS.prepareBash, () => prepareBash())
+  handle(CHANNELS.chooseBash, () => (mainWindow ? chooseBash(mainWindow) : null))
+  handle(CHANNELS.openBash, (rawId, rawSize): OpenResult => {
+    const id = parseSessionId(rawId)
+    const size = parseSize(rawSize)
+    try {
+      sessions.open(id, (events) => startBash(size, events))
+    } catch (err) {
+      return { ok: false, message: `เปิด Git Bash ไม่ได้: ${err instanceof Error ? err.message : err}` }
+    }
+    return { ok: true, conptyBuild: Number(release().split('.')[2]) }
+  })
+
+  handle(CHANNELS.sessionWrite, (id, data) => sessions.write(parseSessionId(id), parseString(data)))
+  handle(CHANNELS.sessionResize, (id, size) => sessions.resize(parseSessionId(id), parseSize(size)))
+  handle(CHANNELS.sessionAck, (id, chars) =>
+    sessions.ack(parseSessionId(id), parseInteger(chars, 0, Number.MAX_SAFE_INTEGER))
+  )
+  handle(CHANNELS.sessionClose, (id) => sessions.close(parseSessionId(id)))
+}
+
+function createWindow(): void {
+  const { value: state, problem } = loadWindowState()
+  if (problem) addNotice(problem)
+
+  const win = new BrowserWindow({
+    ...(state.x !== undefined && { x: state.x, y: state.y }),
+    width: state.width,
+    height: state.height,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
+    show: false,
+    title: 'Sathu',
+    backgroundColor: '#16181d',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  })
+  mainWindow = win
+  restoreBounds(win, state)
+
+  // The window only ever shows the app's own page.
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event) => {
+    if (event.url !== win.webContents.getURL()) event.preventDefault()
+  })
+
+  // A reloaded or crashed page has lost its terminals, so end their processes too.
+  win.webContents.on('did-navigate', () => void sessions.closeAll())
+  win.webContents.on('render-process-gone', (_event, { reason }) => {
+    void sessions.closeAll()
+    if (reason !== 'clean-exit') dialog.showErrorBox('Sathu', `หน้าแอปหยุดทำงาน (${reason}) ปิดแล้วเปิดแอปใหม่`)
+  })
+
+  win.once('ready-to-show', () => {
+    if (state.maximized) win.maximize()
+    win.show()
+  })
+  win.on('close', () => {
+    try {
+      saveWindowState(win)
+    } catch (err) {
+      dialog.showErrorBox('Sathu', `บันทึกขนาดหน้าต่างไม่ได้: ${err instanceof Error ? err.message : err}`)
+    }
+  })
+  win.on('closed', () => {
+    mainWindow = null
+  })
+
+  const devUrl = app.isPackaged ? undefined : process.env['ELECTRON_RENDERER_URL']
+  const loading = devUrl ? win.loadURL(devUrl) : win.loadFile(join(__dirname, '../renderer/index.html'))
+  loading.catch((err: Error) => {
+    dialog.showErrorBox('Sathu', `เปิดหน้าแอปไม่ได้: ${err.message}`)
+    app.quit()
+  })
+}
+
+void app.whenReady().then(() => {
+  nativeTheme.themeSource = 'dark'
+  // The default menu binds Ctrl+W and Ctrl+R, which belong to the shell in a terminal app.
+  Menu.setApplicationMenu(null)
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  registerHandlers()
+  createWindow()
+})
+
+app.on('window-all-closed', () => app.quit())
+
+let shellsEnded = false
+app.on('will-quit', (event) => {
+  if (shellsEnded) return
+  event.preventDefault()
+  void sessions.closeAll().then(() => {
+    shellsEnded = true
+    app.quit()
+  })
+})
