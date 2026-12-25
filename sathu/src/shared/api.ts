@@ -43,6 +43,7 @@ export const CHANNELS = {
   switchBranch: 'git:switch-branch',
   createBranch: 'git:create-branch',
   getLog: 'git:log',
+  getUnpushed: 'git:unpushed',
   getCommitFiles: 'git:commit-files',
   getCommitDiff: 'git:commit-diff',
   openRepoBash: 'git:open-bash',
@@ -290,6 +291,8 @@ export interface SathuApi {
   createBranch(repoId: string, branch: string): Promise<Result>
   /** One page of commits from the current one back, newest first, without the first `skip`. */
   getLog(repoId: string, skip: number): Promise<{ commits: CommitInfo[]; more: boolean }>
+  /** The hashes of the commits that `RepoStatus.unpushed` counts. */
+  getUnpushed(repoId: string): Promise<string[]>
   /** What a commit changed. A merge is compared with its first parent. */
   getCommitFiles(repoId: string, hash: string): Promise<CommitFile[]>
   getCommitDiff(repoId: string, hash: string, file: Pick<CommitFile, 'path' | 'origPath'>): Promise<FileDiff>

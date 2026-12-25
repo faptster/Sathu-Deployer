@@ -16,6 +16,7 @@ import {
   getDiff,
   getLog,
   getStatus,
+  getUnpushed,
   ignore,
   parseStatus,
   publish,
@@ -307,6 +308,30 @@ test('old commits, their files and diffs', async () => {
   assert.match((await getCommitDiff(repo, by('ย้าย').hash, moved[0])).text, /^-one$/m)
   assert.match((await getCommitDiff(repo, commits[0].hash, { path: 'side.txt', origPath: null })).text, /^\+s$/m)
   assert.deepEqual((await getLog(repo, 4)).commits.map((item) => item.message), ['first'])
+})
+
+test('tells which commits are not pushed, by the same rule as the count', async () => {
+  const subjects = async (): Promise<string[]> => {
+    const local = await getUnpushed(repo)
+    assert.equal(local.length, (await getStatus(repo)).unpushed)
+    return (await getLog(repo, 0)).commits.filter(({ hash }) => local.includes(hash)).map(({ message }) => message)
+  }
+  await publishRepo()
+  assert.deepEqual(await subjects(), [])
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'two')
+  assert.deepEqual(await subjects(), ['two', 'one'])
+  // A new branch has no upstream. What is on any remote counts as pushed then.
+  git(repo, 'switch', '-q', '-c', 'side')
+  assert.deepEqual(await subjects(), ['two', 'one'])
+  git(repo, 'switch', '-q', 'main')
+  assert.equal((await push(repo, 'main', false)).ok, true)
+  assert.deepEqual(await subjects(), [])
+  // An upstream that is set but does not exist, and no remote at all.
+  git(repo, 'config', 'branch.main.merge', 'refs/heads/gone')
+  assert.deepEqual(await subjects(), [])
+  git(repo, 'remote', 'remove', 'origin')
+  assert.deepEqual(await subjects(), ['two', 'one', 'first'])
 })
 
 test('a long history comes in pages', async () => {

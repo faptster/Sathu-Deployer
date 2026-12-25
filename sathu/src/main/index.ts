@@ -20,6 +20,7 @@ import {
   getDiff,
   getLog,
   getStatus,
+  getUnpushed,
   ignore,
   publish,
   push,
@@ -195,6 +196,7 @@ function registerHandlers(): void {
   handle(CHANNELS.getLog, (repoId, skip) =>
     getLog(repoPath(parseId(repoId)), parseInteger(skip, 0, Number.MAX_SAFE_INTEGER))
   )
+  handle(CHANNELS.getUnpushed, (repoId) => getUnpushed(repoPath(parseId(repoId))))
   handle(CHANNELS.getCommitFiles, (repoId, hash) => getCommitFiles(repoPath(parseId(repoId)), parseHash(hash)))
   handle(CHANNELS.getCommitDiff, (repoId, hash, file) =>
     getCommitDiff(repoPath(parseId(repoId)), parseHash(hash), parseDiffFile(file))

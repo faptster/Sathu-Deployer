@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ChangedFile, CommitFile, CommitInfo, FileDiff } from '../../../shared/api'
 import { errorText, reportError } from '../notices'
 import { DiffView } from './DiffView'
@@ -6,12 +6,20 @@ import { FileList } from './FileList'
 
 const dateFormat = new Intl.DateTimeFormat('th-TH-u-ca-gregory', { dateStyle: 'medium', timeStyle: 'short' })
 
+interface Props {
+  repoId: string
+  upstream: string | null
+  /** How many commits are not pushed. The marks are read again when this changes. */
+  unpushed: number
+}
+
 /** The commits from `head` back. Needs a new key when `head` changes. */
-export function History({ repoId }: { repoId: string }) {
+export function History({ repoId, upstream, unpushed }: Props) {
   const [commits, setCommits] = useState<CommitInfo[] | null>(null)
   const [more, setMore] = useState(false)
   const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState<CommitInfo | null>(null)
+  const [local, setLocal] = useState<Set<string> | null>(null)
 
   const load = async (known: CommitInfo[]): Promise<void> => {
     setLoading(true)
@@ -26,6 +34,24 @@ export function History({ repoId }: { repoId: string }) {
   }
   useEffect(() => void load([]), [])
 
+  useEffect(() => {
+    let current = true
+    window.sathu.getUnpushed(repoId).then(
+      (hashes) => current && setLocal(new Set(hashes)),
+      (err: unknown) => {
+        if (!current) return
+        // No marks are better than marks that may be wrong.
+        setLocal(null)
+        reportError(err)
+      }
+    )
+    return () => {
+      current = false
+    }
+  }, [repoId, upstream, unpushed])
+
+  const mark = (commit: CommitInfo) => local && <PushMark pushed={!local.has(commit.hash)} remote={upstream ?? 'remote'} />
+
   return (
     <div className="git-body">
       <aside className="changes commit-list" aria-label="รายการ commit">
@@ -37,7 +63,10 @@ export function History({ repoId }: { repoId: string }) {
                 aria-current={commit.hash === selected?.hash ? 'true' : undefined}
                 onClick={() => setSelected(commit)}
               >
-                <strong>{commit.message.split('\n')[0] || '(ไม่มีข้อความ)'}</strong>
+                <div className="commit-title">
+                  <strong>{commit.message.split('\n')[0] || '(ไม่มีข้อความ)'}</strong>
+                  {mark(commit)}
+                </div>
                 <span>
                   {commit.hash.slice(0, 7)} · {commit.author} · {dateFormat.format(new Date(commit.date))}
                 </span>
@@ -52,7 +81,7 @@ export function History({ repoId }: { repoId: string }) {
         )}
       </aside>
       {selected ? (
-        <CommitView key={selected.hash} repoId={repoId} commit={selected} />
+        <CommitView key={selected.hash} repoId={repoId} commit={selected} mark={mark(selected)} />
       ) : (
         <p className="diff-empty">กดที่ commit เพื่อดูว่าแก้ไฟล์อะไรบ้าง</p>
       )}
@@ -60,7 +89,19 @@ export function History({ repoId }: { repoId: string }) {
   )
 }
 
-function CommitView({ repoId, commit }: { repoId: string; commit: CommitInfo }) {
+function PushMark({ pushed, remote }: { pushed: boolean; remote: string }) {
+  return (
+    <span
+      className="push-mark"
+      data-pushed={pushed}
+      title={pushed ? `อยู่บน ${remote} แล้ว` : `commit ในเครื่องแล้ว แต่ยังไม่ได้ push ขึ้น ${remote}`}
+    >
+      {pushed ? '✓ push แล้ว' : '↑ ยังไม่ push'}
+    </span>
+  )
+}
+
+function CommitView({ repoId, commit, mark }: { repoId: string; commit: CommitInfo; mark: ReactNode }) {
   const [files, setFiles] = useState<CommitFile[] | null>(null)
   const [path, setPath] = useState<string | null>(null)
   const [diff, setDiff] = useState<FileDiff | null>(null)
@@ -101,6 +142,7 @@ function CommitView({ repoId, commit }: { repoId: string; commit: CommitInfo }) 
   return (
     <div className="commit-view">
       <div className="commit-info">
+        {mark}
         <p className="commit-message">{commit.message || '(ไม่มีข้อความ)'}</p>
         <p className="hint">
           {commit.hash} · {commit.author} · {dateFormat.format(new Date(commit.date))}

@@ -327,7 +327,7 @@ function RepoView({ repo, active, onOpenTerminal }: { repo: RepoInfo; active: bo
           </button>
         </div>
       </div>
-      {showHistory && head && <History key={head} repoId={repo.id} />}
+      {showHistory && head && <History key={head} repoId={repo.id} upstream={upstream} unpushed={unpushed} />}
       <div className="git-body" hidden={showHistory && head !== null}>
         <aside className="changes">
           <div className="file-groups">

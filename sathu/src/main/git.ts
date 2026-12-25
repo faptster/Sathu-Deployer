@@ -244,6 +244,15 @@ export async function getLog(repo: string, skip: number): Promise<{ commits: Com
   return { commits: commits.slice(0, LOG_PAGE), more: commits.length > LOG_PAGE }
 }
 
+/** The commits that `unpushed` in the status counts, by the same rule. */
+export async function getUnpushed(repo: string): Promise<string[]> {
+  // Fails if there is no upstream, or if it was never fetched.
+  const upstream = await git(repo, ['rev-parse', '--quiet', '--verify', '@{upstream}'], { okCodes: [0, 1, 128] })
+  const known = upstream.code === 0 ? upstream.stdout.trim() : '--remotes'
+  const { stdout } = await git(repo, ['rev-list', 'HEAD', '--not', known, '--'])
+  return stdout.split(/\r?\n/).filter(Boolean)
+}
+
 const SHOW = ['show', '--diff-merges=first-parent', '--no-show-signature', '--format=', '--find-renames']
 
 export async function getCommitFiles(repo: string, hash: string): Promise<CommitFile[]> {

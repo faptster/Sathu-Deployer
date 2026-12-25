@@ -71,6 +71,7 @@ const api: SathuApi = {
   switchBranch: (repoId, branch, fromOrigin) => ipcRenderer.invoke(CHANNELS.switchBranch, repoId, branch, fromOrigin),
   createBranch: (repoId, branch) => ipcRenderer.invoke(CHANNELS.createBranch, repoId, branch),
   getLog: (repoId, skip) => ipcRenderer.invoke(CHANNELS.getLog, repoId, skip),
+  getUnpushed: (repoId) => ipcRenderer.invoke(CHANNELS.getUnpushed, repoId),
   getCommitFiles: (repoId, hash) => ipcRenderer.invoke(CHANNELS.getCommitFiles, repoId, hash),
   getCommitDiff: (repoId, hash, { path, origPath }) =>
     ipcRenderer.invoke(CHANNELS.getCommitDiff, repoId, hash, { path, origPath }),
