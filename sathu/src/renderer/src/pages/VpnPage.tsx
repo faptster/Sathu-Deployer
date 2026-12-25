@@ -63,21 +63,36 @@ export function VpnPage({ state: { list, problem, refresh } }: { state: VpnsStat
 }
 
 function VpnRow({ vpn, refresh }: { vpn: VpnInfo; refresh(): Promise<void> }) {
-  const [busy, setBusy] = useState<'connect' | 'disconnect' | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
+  /** `login` waits for the user in the window of Windows. */
+  const [busy, setBusy] = useState<'connect' | 'login' | 'disconnect' | null>(null)
+  const [problem, setProblem] = useState<{ text: string; offerLogin: boolean } | null>(null)
 
-  const act = async (action: 'connect' | 'disconnect'): Promise<void> => {
-    setBusy(action)
+  const run = async (action: () => Promise<void>): Promise<void> => {
     setProblem(null)
     try {
-      const call = action === 'connect' ? window.sathu.connectVpn : window.sathu.disconnectVpn
-      const result = await call(vpn.name, vpn.allUsers)
-      if (!result.ok) setProblem(result.message)
+      await action()
     } catch (err) {
-      setProblem(errorText(err))
+      setProblem({ text: errorText(err), offerLogin: false })
     }
     await refresh()
     setBusy(null)
+  }
+  const login = async (): Promise<void> => {
+    setBusy('login')
+    const result = await window.sathu.connectVpn(vpn.name, vpn.allUsers, true)
+    if (!result.ok) setProblem({ text: result.message, offerLogin: false })
+  }
+  const connect = async (): Promise<void> => {
+    setBusy('connect')
+    const result = await window.sathu.connectVpn(vpn.name, vpn.allUsers, false)
+    if (result.ok) return
+    if (result.needsLogin) await login()
+    else setProblem({ text: result.message, offerLogin: true })
+  }
+  const disconnect = async (): Promise<void> => {
+    setBusy('disconnect')
+    const result = await window.sathu.disconnectVpn(vpn.name, vpn.allUsers)
+    if (!result.ok) setProblem({ text: result.message, offerLogin: false })
   }
 
   return (
@@ -90,7 +105,7 @@ function VpnRow({ vpn, refresh }: { vpn: VpnInfo; refresh(): Promise<void> }) {
         </span>
       </div>
       <span className="vpn-state" data-state={vpn.state}>
-        {STATE_TEXT[vpn.state]}
+        {busy === 'connect' && vpn.state !== 'connected' ? STATE_TEXT.connecting : STATE_TEXT[vpn.state]}
       </span>
       {vpn.state === 'disconnected' || vpn.state === 'unknown' ? (
         <button
@@ -98,7 +113,7 @@ function VpnRow({ vpn, refresh }: { vpn: VpnInfo; refresh(): Promise<void> }) {
           className="primary"
           aria-label={`ต่อ ${vpn.name}`}
           disabled={busy !== null}
-          onClick={() => void act('connect')}
+          onClick={() => void run(connect)}
         >
           ต่อ
         </button>
@@ -108,18 +123,25 @@ function VpnRow({ vpn, refresh }: { vpn: VpnInfo; refresh(): Promise<void> }) {
           className="secondary"
           aria-label={`ตัด ${vpn.name}`}
           disabled={busy !== null}
-          onClick={() => void act('disconnect')}
+          onClick={() => void run(disconnect)}
         >
           ตัด
         </button>
       )}
-      {busy === 'connect' && vpn.state !== 'connected' && (
-        <p className="hint">ใส่รหัสในหน้าต่างของ Windows ที่เปิดขึ้นมา ถ้าไม่เห็น ให้ดูที่ taskbar</p>
+      {busy === 'login' && vpn.state !== 'connected' && (
+        <p className="hint">
+          ใส่รหัสในหน้าต่างของ Windows ที่เปิดขึ้นมา ถ้าไม่เห็น ให้ดูที่ taskbar ถ้าเลือกให้จำรหัสไว้ในหน้าต่างนั้น ครั้งหน้าจะกดต่อได้เลย
+        </p>
       )}
       {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
+        <div className="problem" role="alert">
+          <span>{problem.text}</span>
+          {problem.offerLogin && (
+            <button type="button" className="secondary" disabled={busy !== null} onClick={() => void run(login)}>
+              ลองผ่านหน้าต่าง login ของ Windows
+            </button>
+          )}
+        </div>
       )}
     </li>
   )

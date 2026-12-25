@@ -16,6 +16,10 @@ function fake(states: string[], code = 0) {
   const calls: { program: string; args: string[]; showWindow?: boolean }[] = []
   let waits = 0
   const run: Run = async (program, args, options) => {
+    if (args.at(-1)!.includes('RasDialW')) {
+      calls.push({ program: 'RasDial', args: [options!.env!['SATHU_VPN_NAME']!], showWindow: options?.showWindow })
+      return { code: 0, stdout: `${code}\r\n`, stderr: '' }
+    }
     if (program.endsWith('powershell.exe')) {
       const status = states.length > 1 ? states.shift()! : states[0]
       return { code: 0, stdout: JSON.stringify([row({ name: NAME, status })]), stderr: '' }
@@ -82,18 +86,38 @@ test('a name that is taken is refused before anything is added', async () => {
   await assert.rejects(vpns.add({ name: NAME.toUpperCase(), server: 's', tunnel: 'Automatic', psk: '' }), /อยู่แล้ว/)
 })
 
-test('connecting is judged by the state of Windows after its window is done', async () => {
-  const good = fake(['Disconnected', 'Connecting', 'Connected'], 1)
+test('connects with the saved login, without a window', async () => {
+  const good = fake(['Disconnected', 'Connecting', 'Connected'])
   assert.deepEqual(await good.vpns.connect(KEY), { ok: true })
-  assert.deepEqual(good.calls, [{ program: 'rasphone.exe', args: ['-d', NAME], showWindow: true }])
+  assert.deepEqual(good.calls, [{ program: 'RasDial', args: [NAME], showWindow: undefined }])
   assert.equal(good.waits(), 1)
-
-  const cancelled = await fake(['Disconnected']).vpns.connect(KEY)
-  assert.ok(!cancelled.ok && /ยังไม่ได้ต่อ/.test(cancelled.message))
 
   const already = fake(['Connected'])
   assert.deepEqual(await already.vpns.connect(KEY), { ok: true })
   assert.deepEqual(already.calls, [])
+})
+
+test('asks for a login only if that is what is missing', async () => {
+  for (const code of [691, 703]) {
+    const result = await fake(['Disconnected'], code).vpns.connect(KEY)
+    assert.ok(!result.ok && result.needsLogin)
+  }
+  for (const [code, expected] of [[868, /หาที่อยู่ของ server ไม่เจอ/], [2147952461, /2147952461/]] as const) {
+    const result = await fake(['Disconnected'], code).vpns.connect(KEY)
+    assert.ok(!result.ok && !result.needsLogin && expected.test(result.message))
+  }
+  // An exit code of 0 is not enough.
+  const claimed = await fake(['Disconnected'], 0).vpns.connect(KEY)
+  assert.ok(!claimed.ok && !claimed.needsLogin)
+})
+
+test('the login window is judged by the state of Windows after it is done', async () => {
+  const good = fake(['Disconnected', 'Connecting', 'Connected'], 1)
+  assert.deepEqual(await good.vpns.connectWithLogin(KEY), { ok: true })
+  assert.deepEqual(good.calls, [{ program: 'rasphone.exe', args: ['-d', NAME], showWindow: true }])
+
+  const cancelled = await fake(['Disconnected']).vpns.connectWithLogin(KEY)
+  assert.ok(!cancelled.ok && /ยังไม่ได้ต่อ/.test(cancelled.message))
 })
 
 test('disconnecting is only a success when Windows says so', async () => {
@@ -111,6 +135,7 @@ test('disconnecting is only a success when Windows says so', async () => {
 test('a VPN that Windows does not list is never dialled', async () => {
   const { vpns, calls } = fake(['Disconnected'])
   await assert.rejects(vpns.connect({ name: '-x', allUsers: false }), /ไม่พบ VPN/)
+  await assert.rejects(vpns.connectWithLogin({ name: '-x', allUsers: false }), /ไม่พบ VPN/)
   await assert.rejects(vpns.disconnect({ name: NAME, allUsers: true }), /ไม่พบ VPN/)
   assert.deepEqual(calls, [])
 })
@@ -123,4 +148,16 @@ test('the form only takes what Windows can use', () => {
   for (const server of ['', 'a b', 'http://x/', '$(x)']) assert.throws(() => parseVpnInput({ ...input, server }), server)
   assert.throws(() => parseVpnInput({ ...input, tunnel: 'x' }))
   assert.throws(() => parseVpnInput({ ...input, psk: 'a\0b' }))
+})
+
+test('the dial script runs in the real Windows, and refuses a VPN that does not exist', async () => {
+  const real = withStandIns('')
+  // The list says that it exists, so that the script itself gets to answer.
+  const run: Run = (program, args, options) =>
+    args.at(-1)!.includes('RasDialW')
+      ? real(program, args, options)
+      : Promise.resolve({ code: 0, stdout: JSON.stringify([row({ name: 'Sathu "no such" $(1) VPN', status: 'Disconnected' })]), stderr: '' })
+  const result = await new Vpns(run, async () => {}).connect({ name: 'Sathu "no such" $(1) VPN', allUsers: false })
+  // 623: Windows cannot find the entry.
+  assert.ok(!result.ok && !result.needsLogin && /623/.test(result.message), JSON.stringify(result))
 })

@@ -78,7 +78,7 @@ const api: SathuApi = {
   openRepoBash: (id, repoId, size) => ipcRenderer.invoke(CHANNELS.openRepoBash, id, repoId, size),
 
   listVpns: () => ipcRenderer.invoke(CHANNELS.listVpns),
-  connectVpn: (name, allUsers) => ipcRenderer.invoke(CHANNELS.connectVpn, name, allUsers),
+  connectVpn: (name, allUsers, withLogin) => ipcRenderer.invoke(CHANNELS.connectVpn, name, allUsers, withLogin),
   disconnectVpn: (name, allUsers) => ipcRenderer.invoke(CHANNELS.disconnectVpn, name, allUsers),
   addVpn: (input) => ipcRenderer.invoke(CHANNELS.addVpn, input),
   openVpnSettings: () => ipcRenderer.invoke(CHANNELS.openVpnSettings),

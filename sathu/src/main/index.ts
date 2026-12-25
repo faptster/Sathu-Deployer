@@ -9,7 +9,8 @@ import {
   type Result,
   type SaveResult,
   type UncommitResult,
-  type TerminalSize
+  type TerminalSize,
+  type VpnConnectResult
 } from '../shared/api'
 import {
   commit,
@@ -204,8 +205,21 @@ function registerHandlers(): void {
   handle(CHANNELS.openRepoBash, (id, repoId, size) => openBash(parseId(id), parseSize(size), repoPath(parseId(repoId))))
 
   handle(CHANNELS.listVpns, () => vpns.list())
-  handle(CHANNELS.connectVpn, (name, allUsers) => toVpnResult('connect', name, allUsers))
-  handle(CHANNELS.disconnectVpn, (name, allUsers) => toVpnResult('disconnect', name, allUsers))
+  handle(CHANNELS.connectVpn, async (name, allUsers, withLogin): Promise<VpnConnectResult> => {
+    try {
+      const key = { name: parseString(name), allUsers: parseBoolean(allUsers) }
+      return await (parseBoolean(withLogin) ? vpns.connectWithLogin(key) : vpns.connect(key))
+    } catch (err) {
+      return { ok: false, needsLogin: false, message: messageOf(err) }
+    }
+  })
+  handle(CHANNELS.disconnectVpn, async (name, allUsers): Promise<Result> => {
+    try {
+      return await vpns.disconnect({ name: parseString(name), allUsers: parseBoolean(allUsers) })
+    } catch (err) {
+      return { ok: false, message: messageOf(err) }
+    }
+  })
   handle(CHANNELS.addVpn, (input) => toResult(() => vpns.add(parseVpnInput(input))))
   handle(CHANNELS.openVpnSettings, () => toResult(() => shell.openExternal('ms-settings:network-vpn')))
   watchNetworks(() => mainWindow?.webContents.send(CHANNELS.networkChanged))
@@ -226,14 +240,6 @@ async function toPushResult(action: () => Promise<PushResult>): Promise<PushResu
     return await action()
   } catch (err) {
     return { ok: false, reason: 'other', message: messageOf(err) }
-  }
-}
-
-async function toVpnResult(action: 'connect' | 'disconnect', name: unknown, allUsers: unknown): Promise<Result> {
-  try {
-    return await vpns[action]({ name: parseString(name), allUsers: parseBoolean(allUsers) })
-  } catch (err) {
-    return { ok: false, message: messageOf(err) }
   }
 }
 

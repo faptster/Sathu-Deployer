@@ -195,6 +195,9 @@ export interface VpnInfo {
   allUsers: boolean
 }
 
+/** `needsLogin`: Windows has no login that works, so the user has to type one in its own window. */
+export type VpnConnectResult = { ok: true } | { ok: false; needsLogin: boolean; message: string }
+
 export const TUNNEL_TYPES = ['Automatic', 'L2tp', 'Ikev2', 'Sstp', 'Pptp'] as const
 export type TunnelType = (typeof TUNNEL_TYPES)[number]
 
@@ -301,8 +304,11 @@ export interface SathuApi {
 
   /** The VPNs of Windows. Takes about a second. */
   listVpns(): Promise<VpnInfo[]>
-  /** Opens the login window of Windows, and answers once that window is closed. */
-  connectVpn(name: string, allUsers: boolean): Promise<Result>
+  /**
+   * Connects with the login that Windows has saved. `withLogin` opens the login window of Windows
+   * instead, and answers once that window is closed.
+   */
+  connectVpn(name: string, allUsers: boolean, withLogin: boolean): Promise<VpnConnectResult>
   disconnectVpn(name: string, allUsers: boolean): Promise<Result>
   addVpn(input: VpnInput): Promise<Result>
   /** Opens the VPN page of Windows Settings. */
