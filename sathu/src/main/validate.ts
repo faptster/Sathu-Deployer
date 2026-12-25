@@ -1,4 +1,5 @@
-import type { ServerInput, TerminalSize } from '../shared/api'
+import type { ChangedFile, DiffArea, ServerInput, TerminalSize } from '../shared/api'
+import type { IgnoreScope } from '../shared/ignore'
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
@@ -28,6 +29,65 @@ export function parseNoteName(value: unknown): string {
   if (/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)/i.test(name)) throw new Error(`Windows ไม่ให้ใช้ชื่อ ${name}`)
   if (name.length > 200) throw new Error('ชื่อ note ยาวเกิน 200 ตัวอักษร')
   return name
+}
+
+/** A path inside a repo, as git prints it. */
+export function parseRepoPath(value: unknown): string {
+  const path = parseString(value)
+  if (!path || /\0|^[/\\]|^[a-z]:/i.test(path) || path.split(/[/\\]/).includes('..')) throw new Error('invalid path')
+  // Git would add it as a link to a commit that exists only on this computer.
+  if (path.endsWith('/')) throw new Error(`${path} เป็น git repo ซ้อนอยู่ข้างใน จึง stage จากที่นี่ไม่ได้`)
+  return path
+}
+
+export function parseRepoPaths(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0) throw new Error('invalid paths')
+  return value.map(parseRepoPath)
+}
+
+export function parseHash(value: unknown): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{40,64}$/.test(value)) throw new Error('invalid commit')
+  return value
+}
+
+/** Throws messages meant for the user, because the address comes from a form. */
+export function parseRemoteUrl(value: unknown): string {
+  const url = parseString(value).trim()
+  if (/^https:\/\/[^/]*@/i.test(url)) {
+    throw new Error('อย่าใส่ username, password หรือ token ในที่อยู่ เพราะ git จะเก็บไว้แบบไม่เข้ารหัส')
+  }
+  // Only plain addresses. Git also knows forms that run a program.
+  const https = /^https:\/\/[\w.-]+(:\d+)?\/[^\s?#]+$/i
+  const ssh = /^(ssh:\/\/([\w.-]+@)?[\w.-]+(:\d+)?\/|[\w][\w.-]*@[\w][\w.-]*:)[^\s?#]+$/i
+  if (!https.test(url) && !ssh.test(url)) {
+    throw new Error('ที่อยู่ไม่ถูกต้อง ตัวอย่าง https://github.com/ชื่อผู้ใช้/ชื่อ-repo.git')
+  }
+  return url
+}
+
+/** Throws messages meant for the user, because the name comes from a form. */
+export function parseGithubName(value: unknown): string {
+  const name = parseString(value).trim()
+  if (!/^[\w.-]{1,100}$/.test(name) || /^\.+$|\.git$/i.test(name)) {
+    throw new Error('ชื่อ repo บน GitHub ใช้ได้เฉพาะ a-z, 0-9, - _ และ . และห้ามลงท้ายด้วย .git')
+  }
+  return name
+}
+
+export function parseDiffFile(value: unknown): Pick<ChangedFile, 'path' | 'origPath'> {
+  if (typeof value !== 'object' || value === null) throw new Error('invalid file')
+  const { path, origPath } = value as Record<string, unknown>
+  return { path: parseRepoPath(path), origPath: origPath === null ? null : parseRepoPath(origPath) }
+}
+
+export function parseDiffArea(value: unknown): DiffArea {
+  if (value !== 'staged' && value !== 'unstaged' && value !== 'untracked') throw new Error('invalid area')
+  return value
+}
+
+export function parseIgnoreScope(value: unknown): IgnoreScope {
+  if (value !== 'file' && value !== 'folder' && value !== 'extension') throw new Error('invalid scope')
+  return value
 }
 
 export function parseInteger(value: unknown, min: number, max: number): number {

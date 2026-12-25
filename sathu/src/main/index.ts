@@ -1,21 +1,57 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { release } from 'node:os'
 import { join } from 'node:path'
-import { CHANNELS, type OpenResult, type Result, type SaveResult, type TerminalSize } from '../shared/api'
+import {
+  CHANNELS,
+  type OpenResult,
+  type PushResult,
+  type RepoInfo,
+  type Result,
+  type SaveResult,
+  type UncommitResult,
+  type TerminalSize
+} from '../shared/api'
+import {
+  commit,
+  createBranch,
+  fetchRemotes,
+  getCommitDiff,
+  getCommitFiles,
+  getDiff,
+  getLog,
+  getStatus,
+  ignore,
+  publish,
+  push,
+  stage,
+  switchBranch,
+  uncommit,
+  unstage
+} from './git'
 import { chooseBash, prepareBash, startBash } from './git-bash'
+import { createAndPublish } from './github'
 import { getFingerprint, saveFingerprint } from './known-hosts'
 import { Notes } from './notes'
 import { addNotice, onNoticeAdded, takeNotices } from './notices'
 import { Prompts } from './prompts'
+import { addRepo, forgetRepo, listRepos, repoPath, touchRepo } from './repos'
 import { deleteServer, forgetHostKey, getSshTarget, listServers, saveServer } from './servers'
 import { Sessions } from './sessions'
 import { startSsh } from './ssh'
 import {
   parseAnswers,
   parseBoolean,
+  parseDiffArea,
+  parseDiffFile,
+  parseGithubName,
+  parseHash,
+  parseIgnoreScope,
   parseId,
   parseInteger,
   parseNoteName,
+  parseRemoteUrl,
+  parseRepoPath,
+  parseRepoPaths,
   parseServerInput,
   parseSize,
   parseString
@@ -67,16 +103,7 @@ function registerHandlers(): void {
 
   handle(CHANNELS.prepareBash, () => prepareBash())
   handle(CHANNELS.chooseBash, () => (mainWindow ? chooseBash(mainWindow) : null))
-  handle(CHANNELS.openBash, (rawId, rawSize): OpenResult => {
-    const id = parseId(rawId)
-    const size = parseSize(rawSize)
-    try {
-      sessions.open(id, (events) => startBash(size, events))
-    } catch (err) {
-      return { ok: false, message: `เปิด Git Bash ไม่ได้: ${messageOf(err)}` }
-    }
-    return { ok: true, conptyBuild: Number(release().split('.')[2]) }
-  })
+  handle(CHANNELS.openBash, (id, size) => openBash(parseId(id), parseSize(size)))
 
   handle(CHANNELS.sessionWrite, (id, data) => sessions.write(parseId(id), parseString(data)))
   handle(CHANNELS.sessionResize, (id, size) => sessions.resize(parseId(id), parseSize(size)))
@@ -114,6 +141,63 @@ function registerHandlers(): void {
       if (problem) throw new Error(problem)
     })
   )
+
+  handle(CHANNELS.listRepos, () => listRepos())
+  handle(CHANNELS.chooseRepo, chooseRepo)
+  handle(CHANNELS.touchRepo, (repoId) => touchRepo(parseId(repoId)))
+  handle(CHANNELS.forgetRepo, (repoId) => forgetRepo(parseId(repoId)))
+  handle(CHANNELS.getRepoStatus, (repoId) => getStatus(repoPath(parseId(repoId))))
+  handle(CHANNELS.getDiff, (repoId, file, area) =>
+    getDiff(repoPath(parseId(repoId)), { ...parseDiffFile(file), area: parseDiffArea(area) })
+  )
+  handle(CHANNELS.stageFiles, (repoId, paths) =>
+    toResult(() => stage(repoPath(parseId(repoId)), parseRepoPaths(paths)))
+  )
+  handle(CHANNELS.unstageFiles, (repoId, paths) =>
+    toResult(() => unstage(repoPath(parseId(repoId)), parseRepoPaths(paths)))
+  )
+  handle(CHANNELS.commit, (repoId, message) =>
+    toResult(() => commit(repoPath(parseId(repoId)), parseString(message)))
+  )
+  handle(CHANNELS.uncommit, async (repoId, hash): Promise<UncommitResult> => {
+    try {
+      return { ok: true, commitMessage: await uncommit(repoPath(parseId(repoId)), parseHash(hash)) }
+    } catch (err) {
+      return { ok: false, message: messageOf(err) }
+    }
+  })
+  handle(CHANNELS.ignore, (repoId, path, scope) =>
+    toResult(() => ignore(repoPath(parseId(repoId)), parseRepoPath(path), parseIgnoreScope(scope)))
+  )
+  handle(CHANNELS.push, (repoId, branch, setUpstream) =>
+    toPushResult(() => push(repoPath(parseId(repoId)), parseString(branch), parseBoolean(setUpstream)))
+  )
+  handle(CHANNELS.fetch, (repoId) => toResult(() => fetchRemotes(repoPath(parseId(repoId)))))
+  handle(CHANNELS.publish, (repoId, branch, url) =>
+    toPushResult(() => publish(repoPath(parseId(repoId)), parseString(branch), parseRemoteUrl(url)))
+  )
+  handle(CHANNELS.createAndPublish, (repoId, branch, name, isPrivate) =>
+    toPushResult(() => {
+      const wanted = { name: parseGithubName(name), isPrivate: parseBoolean(isPrivate) }
+      // Electron's own fetch uses the proxy settings of Windows.
+      return createAndPublish(repoPath(parseId(repoId)), parseString(branch), wanted, net.fetch.bind(net) as typeof fetch)
+    })
+  )
+  handle(CHANNELS.switchBranch, (repoId, branch, fromOrigin) =>
+    toResult(() => switchBranch(repoPath(parseId(repoId)), parseString(branch), parseBoolean(fromOrigin)))
+  )
+  handle(CHANNELS.createBranch, (repoId, branch) =>
+    toResult(() => createBranch(repoPath(parseId(repoId)), parseString(branch)))
+  )
+  handle(CHANNELS.getLog, (repoId, skip) =>
+    getLog(repoPath(parseId(repoId)), parseInteger(skip, 0, Number.MAX_SAFE_INTEGER))
+  )
+  handle(CHANNELS.getCommitFiles, (repoId, hash) => getCommitFiles(repoPath(parseId(repoId)), parseHash(hash)))
+  handle(CHANNELS.getCommitDiff, (repoId, hash, file) =>
+    getCommitDiff(repoPath(parseId(repoId)), parseHash(hash), parseDiffFile(file))
+  )
+  handle(CHANNELS.openRepoBash, (id, repoId, size) => openBash(parseId(id), parseSize(size), repoPath(parseId(repoId))))
+
   ipcMain.on(CHANNELS.saveNoteNow, (event, name: unknown, text: unknown) => {
     // The page is blocked until it gets an answer, so nothing here may throw without one.
     try {
@@ -123,6 +207,32 @@ function registerHandlers(): void {
       event.returnValue = { ok: false, message: messageOf(err) } satisfies SaveResult
     }
   })
+}
+
+async function toPushResult(action: () => Promise<PushResult>): Promise<PushResult> {
+  try {
+    return await action()
+  } catch (err) {
+    return { ok: false, reason: 'other', message: messageOf(err) }
+  }
+}
+
+function openBash(id: string, size: TerminalSize, folder?: string): OpenResult {
+  try {
+    sessions.open(id, (events) => startBash(size, events, folder))
+  } catch (err) {
+    return { ok: false, message: `เปิด Git Bash ไม่ได้: ${messageOf(err)}` }
+  }
+  return { ok: true, conptyBuild: Number(release().split('.')[2]) }
+}
+
+async function chooseRepo(): Promise<RepoInfo | null> {
+  if (!mainWindow) return null
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    title: 'เลือกโฟลเดอร์ git repo',
+    properties: ['openDirectory']
+  })
+  return canceled || !filePaths[0] ? null : addRepo(filePaths[0])
 }
 
 /** Has no `await`, so that saves reach the disk in the order they were asked for. */

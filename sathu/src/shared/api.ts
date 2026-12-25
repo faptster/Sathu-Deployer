@@ -1,3 +1,5 @@
+import type { IgnoreScope } from './ignore'
+
 /** IPC channel names. The preload script is the only renderer-side user of these. */
 export const CHANNELS = {
   takeNotices: 'app:take-notices',
@@ -23,6 +25,27 @@ export const CHANNELS = {
   saveNote: 'notes:save',
   saveNoteNow: 'notes:save-now',
   openNotesFolder: 'notes:open-folder',
+  listRepos: 'git:list-repos',
+  chooseRepo: 'git:choose-repo',
+  touchRepo: 'git:touch-repo',
+  forgetRepo: 'git:forget-repo',
+  getRepoStatus: 'git:status',
+  getDiff: 'git:diff',
+  stageFiles: 'git:stage',
+  unstageFiles: 'git:unstage',
+  commit: 'git:commit',
+  uncommit: 'git:uncommit',
+  ignore: 'git:ignore',
+  push: 'git:push',
+  fetch: 'git:fetch',
+  publish: 'git:publish',
+  createAndPublish: 'git:create-and-publish',
+  switchBranch: 'git:switch-branch',
+  createBranch: 'git:create-branch',
+  getLog: 'git:log',
+  getCommitFiles: 'git:commit-files',
+  getCommitDiff: 'git:commit-diff',
+  openRepoBash: 'git:open-bash',
   // main -> renderer
   noticesAdded: 'app:notices-added',
   sessionData: 'session:data',
@@ -82,6 +105,70 @@ export interface ServerList {
   canSavePassword: boolean
 }
 
+export interface RepoInfo {
+  id: string
+  path: string
+}
+
+/** Modified, type changed, added, deleted, renamed, copied, unmerged (in conflict), untracked. */
+export type ChangeKind = 'M' | 'T' | 'A' | 'D' | 'R' | 'C' | 'U' | '?'
+
+export interface ChangedFile {
+  /** Relative to the repo, with `/`. Ends with `/` if it is another repo inside this one. */
+  path: string
+  /** The path before a rename or copy. */
+  origPath: string | null
+  staged: ChangeKind | null
+  unstaged: ChangeKind | null
+}
+
+export interface RepoStatus {
+  /** Null if no branch is checked out. */
+  branch: string | null
+  upstream: string | null
+  /** The newest commit. Null if there is none yet. */
+  head: string | null
+  branches: string[]
+  /** Branches on origin that are not here yet, as of the last fetch. Without `origin/`. */
+  remoteBranches: string[]
+  hasOrigin: boolean
+  /** Commits that are not on the upstream, or on no remote if there is no upstream. */
+  unpushed: number
+  /** Commits on the upstream that are not here, as of the last fetch. */
+  behind: number
+  files: ChangedFile[]
+}
+
+export interface CommitInfo {
+  hash: string
+  parents: string[]
+  author: string
+  /** ISO 8601. */
+  date: string
+  message: string
+}
+
+export interface CommitFile {
+  path: string
+  origPath: string | null
+  kind: ChangeKind
+}
+
+export type DiffArea = 'staged' | 'unstaged' | 'untracked'
+
+export interface FileDiff {
+  text: string
+  /** Only the first part of a very long diff is given. */
+  cut: boolean
+}
+
+/** `commitMessage` is the message of the commit that was undone. */
+export type UncommitResult = { ok: true; commitMessage: string } | { ok: false; message: string }
+
+export type PushResult =
+  | { ok: true }
+  | { ok: false; reason: 'no-upstream' | 'remote-newer' | 'use-terminal' | 'other'; message: string }
+
 export type SaveResult =
   | { ok: true }
   /** `changedOutside`: the file is no longer what the app last read or wrote, so nothing was saved. */
@@ -139,4 +226,42 @@ export interface SathuApi {
   /** Blocks until the note is on disk. Only for when the window is closing. */
   saveNoteNow(name: string, text: string): SaveResult
   openNotesFolder(): Promise<Result>
+
+  /** The repos opened before, the last one first. */
+  listRepos(): Promise<RepoInfo[]>
+  /** Lets the user pick a folder in a repo. Null means they cancelled. */
+  chooseRepo(): Promise<RepoInfo | null>
+  /** Remembers this repo as the last one opened. */
+  touchRepo(repoId: string): Promise<void>
+  /** Takes the repo off the list, without touching the folder. */
+  forgetRepo(repoId: string): Promise<void>
+  getRepoStatus(repoId: string): Promise<RepoStatus>
+  getDiff(repoId: string, file: Pick<ChangedFile, 'path' | 'origPath'>, area: DiffArea): Promise<FileDiff>
+  stageFiles(repoId: string, paths: string[]): Promise<Result>
+  unstageFiles(repoId: string, paths: string[]): Promise<Result>
+  /** Commits what is staged. */
+  commit(repoId: string, message: string): Promise<Result>
+  /** Undoes the newest commit, which must be `hash` and not be on a remote yet. Its changes stay staged. */
+  uncommit(repoId: string, hash: string): Promise<UncommitResult>
+  /** Adds a line to the .gitignore in the top folder of the repo. */
+  ignore(repoId: string, path: string, scope: IgnoreScope): Promise<Result>
+  /** `setUpstream` runs `git push -u origin <branch>`, which the user must have agreed to. Never forces. */
+  push(repoId: string, branch: string, setUpstream: boolean): Promise<PushResult>
+  /** Gets what is new on the remotes, without changing any file or local branch. */
+  fetch(repoId: string): Promise<Result>
+  /** Adds `url` as origin and pushes there for the first time. If that fails for good, origin is removed again. */
+  publish(repoId: string, branch: string, url: string): Promise<PushResult>
+  /** Makes a new repo in the user's GitHub account, adds it as origin and pushes there. */
+  createAndPublish(repoId: string, branch: string, name: string, isPrivate: boolean): Promise<PushResult>
+  /** `fromOrigin` makes a local branch for one that is only on origin. Never throws away changes. */
+  switchBranch(repoId: string, branch: string, fromOrigin: boolean): Promise<Result>
+  /** Makes a branch at the current commit and switches to it. */
+  createBranch(repoId: string, branch: string): Promise<Result>
+  /** One page of commits from the current one back, newest first, without the first `skip`. */
+  getLog(repoId: string, skip: number): Promise<{ commits: CommitInfo[]; more: boolean }>
+  /** What a commit changed. A merge is compared with its first parent. */
+  getCommitFiles(repoId: string, hash: string): Promise<CommitFile[]>
+  getCommitDiff(repoId: string, hash: string, file: Pick<CommitFile, 'path' | 'origPath'>): Promise<FileDiff>
+  /** Like `openBash`, but starts in the repo. */
+  openRepoBash(id: string, repoId: string, size: TerminalSize): Promise<OpenResult>
 }

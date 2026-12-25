@@ -2,10 +2,9 @@ import { useRef, useState } from 'react'
 import type { Result } from '../../../shared/api'
 import { reportError } from '../notices'
 import { TerminalTabs } from '../terminal/TerminalTabs'
-import { useTerminalTabs } from '../terminal/useTerminalTabs'
+import type { TerminalTabsState } from '../terminal/useTerminalTabs'
 
-export function TerminalPage({ active }: { active: boolean }) {
-  const state = useTerminalTabs()
+export function TerminalPage({ active, state }: { active: boolean; state: TerminalTabsState }) {
   const [bashProblem, setBashProblem] = useState<string | null>(null)
   const tabCount = useRef(0)
 

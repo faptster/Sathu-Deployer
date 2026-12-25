@@ -134,14 +134,14 @@ async function endLeftoverForks(marker: string): Promise<void> {
   }
 }
 
-export function startBash({ cols, rows }: TerminalSize, events: SessionEvents): SessionBackend {
+export function startBash({ cols, rows }: TerminalSize, events: SessionEvents, folder?: string): SessionBackend {
   if (!gitBash) throw new Error('ยังไม่พบ Git Bash')
   // A login shell ignores --rcfile, which makes it a safe place for the marker.
   const marker = `sathu-shell-${randomUUID()}`
   const pty = spawn(gitBash.exe, ['--rcfile', marker, '--login', '-i'], {
     cols,
     rows,
-    cwd: app.getPath('home'),
+    cwd: folder ?? app.getPath('home'),
     env: shellEnv(gitBash.msystem)
   })
   const firstOutput = new Promise<void>((resolve) => pty.onData(() => resolve()))

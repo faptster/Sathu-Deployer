@@ -47,7 +47,31 @@ const api: SathuApi = {
   deleteNote: (name) => ipcRenderer.invoke(CHANNELS.deleteNote, name),
   saveNote: (name, text, overwrite) => ipcRenderer.invoke(CHANNELS.saveNote, name, text, overwrite),
   saveNoteNow: (name, text) => ipcRenderer.sendSync(CHANNELS.saveNoteNow, name, text),
-  openNotesFolder: () => ipcRenderer.invoke(CHANNELS.openNotesFolder)
+  openNotesFolder: () => ipcRenderer.invoke(CHANNELS.openNotesFolder),
+
+  listRepos: () => ipcRenderer.invoke(CHANNELS.listRepos),
+  chooseRepo: () => ipcRenderer.invoke(CHANNELS.chooseRepo),
+  touchRepo: (repoId) => ipcRenderer.invoke(CHANNELS.touchRepo, repoId),
+  forgetRepo: (repoId) => ipcRenderer.invoke(CHANNELS.forgetRepo, repoId),
+  getRepoStatus: (repoId) => ipcRenderer.invoke(CHANNELS.getRepoStatus, repoId),
+  getDiff: (repoId, { path, origPath }, area) => ipcRenderer.invoke(CHANNELS.getDiff, repoId, { path, origPath }, area),
+  stageFiles: (repoId, paths) => ipcRenderer.invoke(CHANNELS.stageFiles, repoId, paths),
+  unstageFiles: (repoId, paths) => ipcRenderer.invoke(CHANNELS.unstageFiles, repoId, paths),
+  commit: (repoId, message) => ipcRenderer.invoke(CHANNELS.commit, repoId, message),
+  uncommit: (repoId, hash) => ipcRenderer.invoke(CHANNELS.uncommit, repoId, hash),
+  ignore: (repoId, path, scope) => ipcRenderer.invoke(CHANNELS.ignore, repoId, path, scope),
+  push: (repoId, branch, setUpstream) => ipcRenderer.invoke(CHANNELS.push, repoId, branch, setUpstream),
+  fetch: (repoId) => ipcRenderer.invoke(CHANNELS.fetch, repoId),
+  publish: (repoId, branch, url) => ipcRenderer.invoke(CHANNELS.publish, repoId, branch, url),
+  createAndPublish: (repoId, branch, name, isPrivate) =>
+    ipcRenderer.invoke(CHANNELS.createAndPublish, repoId, branch, name, isPrivate),
+  switchBranch: (repoId, branch, fromOrigin) => ipcRenderer.invoke(CHANNELS.switchBranch, repoId, branch, fromOrigin),
+  createBranch: (repoId, branch) => ipcRenderer.invoke(CHANNELS.createBranch, repoId, branch),
+  getLog: (repoId, skip) => ipcRenderer.invoke(CHANNELS.getLog, repoId, skip),
+  getCommitFiles: (repoId, hash) => ipcRenderer.invoke(CHANNELS.getCommitFiles, repoId, hash),
+  getCommitDiff: (repoId, hash, { path, origPath }) =>
+    ipcRenderer.invoke(CHANNELS.getCommitDiff, repoId, hash, { path, origPath }),
+  openRepoBash: (id, repoId, size) => ipcRenderer.invoke(CHANNELS.openRepoBash, id, repoId, size)
 }
 
 contextBridge.exposeInMainWorld('sathu', api)
